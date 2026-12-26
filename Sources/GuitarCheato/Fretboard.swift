@@ -19,7 +19,7 @@ struct Fretboard: View {
         let lo = max(0, (used.min() ?? 1) - 2), hi = min(24, (used.max() ?? 12) + 1)
         let pos = { (f: Double) in 1 - pow(2, -f / 12) }
         let x = { (f: Double) in 14 + (size.width - 28) * (pos(f) - pos(Double(lo))) / (pos(Double(hi)) - pos(Double(lo))) }
-        let top: CGFloat = 34, bottom = size.height - 30
+        let top: CGFloat = 42, bottom = size.height - 30
         let y = { (s: Int) -> CGFloat in
             let i = playerView ? 6 - s : s - 1
             return top + (bottom - top) * (CGFloat(i) + 0.5) / 6
@@ -42,6 +42,10 @@ struct Fretboard: View {
                     p.addLine(to: CGPoint(x: mid + w * 0.15, y: bottom - inset)); p.addLine(to: CGPoint(x: mid - w * 0.15, y: bottom - inset))
                     p.closeSubpath()
                 }, with: .color(Color(red: 0.95, green: 0.91, blue: 0.80).opacity(0.13)))
+                // The same dots a real neck has along its edge; two at the octave.
+                for dx in f % 12 == 0 ? [-7.0, 7] : [0.0] {
+                    g.fill(Path(ellipseIn: CGRect(x: mid + dx - 4.5, y: top - 15, width: 9, height: 9)), with: .color(Color(red: 0.95, green: 0.91, blue: 0.80)))
+                }
             }
             g.draw(Text("\(f)").font(.system(size: 12, weight: f == 12 ? .bold : .regular).monospacedDigit()).foregroundStyle(Ink.dim), at: CGPoint(x: mid, y: size.height - 13))
         }
@@ -88,7 +92,7 @@ struct Fretboard: View {
             g.fill(Path(ellipseIn: CGRect(x: p.x - 15, y: p.y - 15, width: 30, height: 30)), with: .color(c))
             g.draw(Text(n.muted ? "×" : "\(n.fret)").font(.system(size: 15, weight: .bold).monospacedDigit()).foregroundStyle(Ink.bg), at: p)
             if let label = cue(n) {
-                g.draw(Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(n.peakBend > 0 ? Ink.bend : Ink.amber), at: CGPoint(x: p.x, y: 14))
+                g.draw(Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(n.peakBend > 0 ? Ink.bend : Ink.amber), at: CGPoint(x: p.x, y: 12))
             }
         }
         for f in fingers where f > Double(lo) && f < Double(hi) {
