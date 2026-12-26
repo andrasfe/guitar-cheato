@@ -1,0 +1,6 @@
+#!/bin/sh
+# Refuse to commit video or audio, even with `git add -f`.
+bad=$(git diff --cached --name-only --diff-filter=ACMR | grep -iE '\.(mov|mp4|m4v|avi|mkv|webm|m4a|mp3|wav|aiff?|caf|flac|aac)$')
+if [ -n "$bad" ]; then
+  echo "Refusing to commit lesson media:"; echo "$bad"; exit 1
+fi

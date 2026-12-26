@@ -1,0 +1,68 @@
+# Sweet Child o' Mine - solo, transcribed from the on-screen tab of the lesson video.
+title: Sweet Child o' Mine (solo)
+artist: Guns N' Roses
+tempo: 70
+beats: 4
+tuning: Eb Bb Gb Db Ab Eb
+# position (seconds) of beat 1 of bar 1 inside audio.m4a; negative = recording starts late
+audio_offset: -2.06
+
+1:  h. 1/17b2 | e ~r | e 1/15
+2:  q 1/14 | s 1/15h | s 1/14p | e 2/17 | q. ~v | e 1/15
+3:  e. 1/14 | s 1/15h | s 1/14p | s 2/17 | e 2/16 | q3 ~ | q3 2/17st | q3 1/14st
+4:  q 2/15pb2r | e 2/12p | q 3/14pb2r | e 3/12p | e 3/11 | e 3/12
+5:  q. 4/14v | e 4/14 | e ~ | s 3/11 | s 3/12 | e 3/14 | e 2/13
+6:  q 2/12 | s 2/13 | s 2/12p | e 3/14 | e ~ | q. 2/13b2
+7:  q 2/13 | e 2/12st | e 2/12 | q. ~v | e 2/12b1
+8:  q ~r | e 3/14 | e 1/15b2 | e ~ | e ~so | e - | s 2/7b1 | s ~r
+9:  q ~ | e 3/9 | e 3/9 | q. ~v | s 2/7b1 | s ~r
+10: q ~ | e 3/9 | e 3/9 | e ~v | q. 3/8b1
+11: q. 3/8 | e 3/11sl | q. ~ | e 3/11b1
+12: q ~r | e 3/9 | e 4/9b1 | e ~ | q 4/7 | e 4/9
+13: h 3/9v | q. ~v | s 2/7 | s 2/8h
+14: q. 2/7pv | q 3/9 | q. 3/8b1
+15: q. 3/8 | q 3/11si | q 3/9b2 | s 3/8 | s 3/9
+16: s 2/7b1 | s ~r | s 3/9 | s 2/7 | e 2/10b2 | s 1/8 | s 1/7p | s 1/11 | s 1/7p | s 1/8 | s 1/11 | s 1/12 | s 1/14sl | s 1/11 | s 1/12
+17: s 1/14 | s 1/15sl | s 1/12 | s 1/14 | s 1/15 | s 1/14p | s 1/12 | s 2/15 | s 1/14 | s 2/16 | s3 1/12 | s3 1/14h | s3 1/12p | s 2/15 | s 1/12 | e 2/15b2
+18: q. 2/15b2 | q. 2/15b2 | s 2/15b2 | s ~r | s 2/12p | s 3/14
+19: q 2/15b2 | h 2/15b2 | s 2/15b2 | s ~r | s 2/12p | s 3/14
+20: q 2/17b2 | h 2/17b2 | q 2/17b2
+21: q 2/17b2 | e 1/15 | e 2/17b2 | q ~ | s 2/17b2 | s ~r | e 2/15p
+22: g 2/15 | q. 2/17v | e 2/15b2 | e ~ | e 1/12 | e 2/15 | e 2/12
+23: e 3/14b1 | s ~r | s 3/12 | e. 3/14v | s 3/12 | q 3/14v | e 3/12 | e 3/14b2
+24: e ~ | e 3/12 | e 3/14 | e 3/12 | s 3/14b2 | s ~ | s 2/15 | s 3/14pb2 | s ~r | s 3/12 | e 2/15+3/14b2
+25: s 1/15+2/15 | e 3/14b2 | s 1/15+2/15 | e 3/14b2 | s 1/15 | s 2/15 | e 3/14b2r | s 3/12p | s 4/14 | s 3/14 | s 3/12p | s 4/X+5/X | s 4/X+5/X
+26: q 3/12b.5 | s 4/14 | s 4/12p | e 4/14 | e ~v | s 4/X | s 4/X | s 3/12 | s 3/14h | s 3/12p | s 4/14
+27: q 3/12b.5 | s 4/14 | s 4/12p | e 4/14 | e ~v | s 4/X | s 4/X | s 3/12 | s 3/14h | s 3/12p | s 4/14
+28: s 3/12 | s 3/12 | s 4/14 | s 4/12p | s 3/14 | s 3/14 | s 3/12p | s 3/14 | s 2/12 | s 2/12 | s 3/14 | s 3/12p | s 2/15 | s 2/15 | s 2/12p | s 3/14
+29: s 1/12 | s 1/12 | s 2/15 | s 2/12p | s 1/15 | s 1/15 | e 1/12p | e 1/15st | e 1/14st | s3 2/15 | s3 1/12 | s3 1/14h | s 1/12p | s 2/15
+30: s 2/15b2 | s 1/12 | s 2/15 | s 2/12p | e 3/14b2 | s3 1/12 | s3 2/15 | s3 2/12p | e 2/15b2 | s3 1/12 | s3 2/15 | s3 2/12p | e 3/14b2 | s3 1/12 | s3 2/15 | s3 2/12p
+31: e 2/15b2 | s3 1/12 | s3 2/15 | s3 2/12p | e 3/14b2 | s3 1/12 | s3 2/15 | s3 2/12p | e 2/15b2 | s3 1/12 | s3 2/15 | s3 2/12p | s3 3/14b2 | s3 2/12 | s3 1/12 | s3 2/15 | s3 2/12p | s3 1/15
+32: q. ~b2 | e ~ | s ~b3 | e. 1/15v | s3 1/12 | s3 1/15h | s3 1/12p | s 2/15 | s 1/12
+33: s 2/15b2 | s 1/12 | s 2/15 | s 2/12p | s3 3/14b2 | s3 ~r | s3 3/12p | e 3/14b2 | s ~ | s 2/15 | e 3/14b2 | s3 ~r | s3 3/12p | s3 4/14 | s3 3/14 | s3 3/12p | s3 4/14
+34: w 3/12v
+
+# riffs: name @ start - end  (bar.beat, beats count from 1)
+riff: The opening cry @ 1.1 - 2.4.5
+riff: Hammer, pull & fall @ 2.4.5 - 4.4
+riff: Down to the D string @ 4.4 - 6.3.5
+riff: Bend up and shake @ 6.3.5 - 7.4.5
+riff: High bend, slide off @ 7.4.5 - 8.4.5
+riff: 7th-position answers @ 8.4.5 - 10.3.5
+riff: Half bend, slide to 11 @ 10.3.5 - 11.4.5
+riff: Low turn and hold @ 11.4.5 - 13.4.5
+riff: Hammer into the slide @ 13.4.5 - 15.3.5
+riff: The climb (7th to 12th) @ 15.3.5 - 17.1
+riff: 12th-position run @ 17.1 - 17.4.5
+riff: Screaming bends I @ 17.4.5 - 19.1
+riff: Screaming bends II @ 19.1 - 21.1
+riff: Top of the climb @ 21.1 - 23.1
+riff: Half-bend shakes @ 23.1 - 24.3
+riff: Hold-the-bend licks @ 24.3 - 26.1
+riff: Funky mutes @ 26.1 - 28.1
+riff: Pentatonic ladder I @ 28.1 - 29.1
+riff: Pentatonic ladder II @ 29.1 - 30.1
+riff: Triplet storm I @ 30.1 - 31.1
+riff: Triplet storm II @ 31.1 - 31.4.83333
+riff: The big bend @ 31.4.83333 - 33.1
+riff: Last lick & ending @ 33.1 - 35.1

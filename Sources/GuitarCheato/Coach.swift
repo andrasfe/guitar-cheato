@@ -1,0 +1,238 @@
+import SoloCore
+import SwiftUI
+
+/// Tests and screenshots get throwaway settings, so they never touch the player's own progress.
+let prefs: UserDefaults = CommandLine.arguments.contains { $0 == "--selftest" || $0 == "--screenshots" }
+    ? { let n = "guitar-cheato-test-\(getpid())"; UserDefaults().removePersistentDomain(forName: n); return UserDefaults(suiteName: n)! }() : .standard
+
+struct LibrarySong: Identifiable {
+    let slug: String, song: Song, audio: URL?
+    var id: String { slug }
+
+    static func all() -> [LibrarySong] {
+        let fm = FileManager.default
+        let roots = [Bundle.main.resourceURL?.appendingPathComponent("songs"), URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("songs")]
+        for root in roots.compactMap({ $0 }) {
+            let found = ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []).compactMap { d -> LibrarySong? in
+                guard let s = try? Song.load(d.appendingPathComponent("song.json")) else { return nil }
+                let a = d.appendingPathComponent("audio.m4a")
+                return LibrarySong(slug: d.lastPathComponent, song: s, audio: fm.fileExists(atPath: a.path) ? a : nil)
+            }
+            if !found.isEmpty { return found.sorted { $0.song.title < $1.song.title } }
+        }
+        return []
+    }
+}
+
+/// Only the playhead moves 60 times a second; keeping it apart spares the rest of the UI.
+final class Clock: ObservableObject { @Published var beat = 0.0 }
+
+@MainActor
+final class Coach: ObservableObject {
+    enum Phase: Equatable { case idle, starting, playing, demo, countIn, yourTurn, result }
+
+    let library = LibrarySong.all()
+    let clock = Clock(), mic = Mic(), camera = Camera(), player = Player()
+
+    @Published private(set) var current: LibrarySong
+    @Published private(set) var phase = Phase.idle
+    /// Selected riffs; shift-click extends it so neighbouring riffs can be joined.
+    @Published private(set) var selection: ClosedRange<Int> = 0...0
+    @Published private(set) var result: RiffResult?
+    @Published private(set) var attempts = 0
+    @Published private(set) var streak = 0
+    @Published private(set) var best: [String: Double] = [:]
+    @Published var message: String?
+    @Published private(set) var practicing = false
+
+    @Published var speed: Double { didSet { guard speed != oldValue else { return }; save(speed, "speed"); speedChanged() } }
+    @Published var stopAfterRiff: Bool { didSet { save(stopAfterRiff, "stopAfterRiff"); if phase == .playing { restartFromHere() } } }
+    @Published var loop: Bool { didSet { save(loop, "loop"); if phase == .playing { restartFromHere() } } }
+    @Published var transpose: Int { didSet { save(transpose, "transpose"); if phase != .idle { stop() } } }
+    @Published var passMark: Double { didSet { save(passMark, "passMark") } }
+    @Published var passesNeeded: Int { didSet { save(passesNeeded, "passesNeeded") } }
+    @Published var demoEveryTime: Bool { didSet { save(demoEveryTime, "demoEveryTime") } }
+    @Published var synthVolume: Double { didSet { save(synthVolume, "synthVolume"); player.synthVolume = Float(synthVolume) } }
+    @Published var lessonVolume: Double { didSet { save(lessonVolume, "lessonVolume"); player.lessonVolume = Float(lessonVolume) } }
+    @Published var clickVolume: Double { didSet { save(clickVolume, "clickVolume"); player.clickVolume = Float(clickVolume) } }
+
+    var song: Song { current.song }
+    var range: Riff {
+        let a = song.riffs[selection.lowerBound], b = song.riffs[selection.upperBound]
+        return Riff(name: selection.count == 1 ? a.name : "\(a.name) → \(b.name)", start: a.start, end: b.end)
+    }
+
+    private(set) var riffStart = 0.0          // host time at which `playFrom` is heard
+    private var playFrom = 0.0, playTo = 0.0
+    private var heard: [PitchFrame] = [], seen: [HandFrame] = []
+    private var silentTries = 0
+    /// Self-test only: stands in for the microphone.
+    var simulatedPlaying: ((Riff, Double) -> [PitchFrame])?
+    private var timer: Timer?
+    private var pending: DispatchWorkItem?
+
+    init?() {
+        guard let first = library.first else { return nil }
+        let d = prefs
+        func get<T>(_ k: String, _ v: T) -> T { d.object(forKey: k) as? T ?? v }
+        current = library.first { $0.slug == d.string(forKey: "song") } ?? first
+        speed = get("speed", 0.6); stopAfterRiff = get("stopAfterRiff", true); loop = get("loop", false)
+        transpose = get("transpose", 0); passMark = get("passMark", 0.8); passesNeeded = get("passesNeeded", 1)
+        demoEveryTime = get("demoEveryTime", true)
+        synthVolume = get("synthVolume", 0.8); lessonVolume = get("lessonVolume", 0.6); clickVolume = get("clickVolume", 0.6)
+        player.synthVolume = Float(synthVolume); player.lessonVolume = Float(lessonVolume); player.clickVolume = Float(clickVolume)
+        player.setLesson(current.audio)
+        loadProgress()
+        player.onInterrupted = { [weak self] in MainActor.assumeIsolated { self?.stop(); self?.message = "Audio output changed. Press play to continue." } }
+        mic.onFrames = { [weak self] f in MainActor.assumeIsolated { if self?.phase == .yourTurn || self?.phase == .countIn { self?.heard += f } } }
+        camera.onHand = { [weak self] f in MainActor.assumeIsolated { if self?.phase == .yourTurn || self?.phase == .countIn { self?.seen.append(f) } } }
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func save(_ v: Any, _ k: String) { prefs.set(v, forKey: k) }
+
+    // MARK: Song and riff selection
+
+    func open(_ s: LibrarySong) {
+        stop(); current = s; save(s.slug, "song"); player.setLesson(s.audio)
+        selection = 0...0; clock.beat = 0; result = nil; loadProgress()
+    }
+
+    func select(_ i: Int, extend: Bool = false) {
+        let i = min(max(0, i), song.riffs.count - 1)
+        let wasPlaying = phase == .playing, wasPracticing = practicing
+        stop()
+        selection = extend ? min(i, selection.lowerBound)...max(i, selection.upperBound) : i...i
+        clock.beat = range.start; result = nil; attempts = 0; streak = 0; silentTries = 0
+        if wasPracticing { practice() } else if wasPlaying { play(from: range.start) }
+    }
+    func next() { select(selection.upperBound + 1) }
+    func previous() { select(clock.beat - range.start > 1 && phase == .playing ? selection.lowerBound : selection.lowerBound - 1) }
+
+    // MARK: Transport
+
+    var atEnd: Bool { clock.beat >= range.end - 1e-3 }
+
+    func toggle() {
+        if practicing || phase != .idle { let b = clock.beat; stop(); clock.beat = b; return }
+        if atEnd, selection.upperBound + 1 < song.riffs.count { select(selection.upperBound + 1) }
+        play(from: atEnd ? range.start : max(clock.beat, range.start))
+    }
+    func replay() { if practicing { stop(); practice() } else { play(from: range.start) } }
+
+    func stop() {
+        pending?.cancel(); player.stop(); phase = .idle; practicing = false
+    }
+
+    private func play(from beat: Double) {
+        message = nil; result = nil; practicing = false
+        begin(from: beat, to: stopAfterRiff || loop ? range.end : song.totalBeats, countIn: 0, guitar: true, click: false, then: .playing)
+    }
+
+    private func begin(from a: Double, to b: Double, countIn: Int, guitar: Bool, click: Bool, then p: Phase) {
+        phase = .starting; playFrom = a; playTo = b; clock.beat = a
+        player.play(.init(song: song, start: a, end: b, speed: speed, transpose: transpose, countIn: countIn, guitar: guitar, click: click)) { [weak self] r in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch r {
+                case .success(let t): self.riffStart = t; self.phase = p
+                case .failure(let e): self.stop(); self.message = "Could not start audio: \(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func restartFromHere() { play(from: min(clock.beat, range.end - 0.01)) }
+    private func speedChanged() {
+        if practicing { stop(); practice() } else if phase == .playing { restartFromHere() }
+    }
+
+    // MARK: Practice: hear it, play it, get graded, repeat until it is right
+
+    func practice() {
+        message = nil; result = nil; practicing = true; silentTries = 0
+        if mic.status != .running, simulatedPlaying == nil { mic.start() }
+        demo()
+    }
+
+    private func demo() { begin(from: range.start, to: range.end, countIn: 0, guitar: true, click: false, then: .demo) }
+
+    private func yourTurn() {
+        if mic.status == .denied {
+            stop(); message = "I need the microphone to hear you. Allow it in System Settings › Privacy & Security › Microphone."; return
+        }
+        heard = []; seen = []
+        begin(from: range.start, to: range.end, countIn: song.beatsPerBar, guitar: false, click: true, then: .countIn)
+    }
+
+    private func finishTry() {
+        let shift = riffStart
+        if let sim = simulatedPlaying { heard = sim(range, speed).map { PitchFrame(time: $0.time + shift, midi: $0.midi, rms: $0.rms) } }
+        let g = RiffGrader(song: song, riff: range, speed: speed, transpose: transpose)
+            .grade(heard.map { PitchFrame(time: $0.time - shift, midi: $0.midi, rms: $0.rms) },
+                   hand: seen.map { HandFrame(time: $0.time - shift, frets: $0.frets) })
+        phase = .result; result = g; attempts += 1
+        if heard.allSatisfy({ $0.midi == nil }) {
+            silentTries += 1
+            if silentTries >= 2 {
+                stop(); result = g
+                message = "I didn't hear any notes twice in a row. Check the microphone choice and level, then press Practice."
+                return
+            }
+        } else { silentTries = 0 }
+
+        let ok = g.passed(threshold: passMark)
+        streak = ok ? streak + 1 : 0
+        for i in selection {   // joined riffs are each credited with their own part
+            let r = song.riffs[i]
+            let part = zip(g.notes, g.verdicts).filter { $0.0.beat >= r.start - 1e-3 && $0.0.beat < r.end - 1e-3 && $0.1 != .skipped }
+            let s = part.reduce(0.0) { a, x in if case .hit = x.1 { a + 1 } else if case .bendOff = x.1 { a + 0.5 } else { a } } / Double(max(1, part.count))
+            if ok { best[r.name] = max(best[r.name] ?? 0, s) }
+        }
+        if ok { save(best, "progress/\(current.slug)") }
+        let done = ok && streak >= passesNeeded
+        after(done ? 2.0 : 2.8) { [self] in
+            if done {
+                guard selection.upperBound + 1 < song.riffs.count else { stop(); message = "That was the last riff. You've played the whole solo!"; return }
+                select(selection.upperBound + 1)
+            } else if demoEveryTime && !ok { demo() } else { yourTurn() }
+        }
+    }
+
+    private func after(_ s: Double, _ f: @escaping () -> Void) {
+        pending?.cancel()
+        let w = DispatchWorkItem(block: f); pending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+    }
+
+    private func loadProgress() { best = prefs.dictionary(forKey: "progress/\(current.slug)") as? [String: Double] ?? [:] }
+
+    var countdown: Int { max(1, Int((range.start - clock.beat).rounded(.up))) }
+
+    private func tick() {
+        guard [.playing, .demo, .countIn, .yourTurn].contains(phase) else { return }
+        let beat = playFrom + (hostNow() - riffStart) / song.secondsPerBeat * speed
+        clock.beat = min(phase == .countIn ? beat : max(beat, playFrom), playTo)
+        switch phase {
+        case .countIn where beat >= playFrom: phase = .yourTurn
+        case .playing:
+            if beat >= playTo {
+                if loop { play(from: range.start) } else { player.stop(); phase = .idle }
+            } else if !stopAfterRiff, !loop, let i = song.riffs.lastIndex(where: { $0.start <= beat }), !selection.contains(i) {
+                selection = i...i
+            }
+        case .demo where beat >= playTo: yourTurn()
+        // Leave a moment for the last note and the input latency.
+        case .yourTurn where hostNow() >= riffStart + (playTo - playFrom) * song.secondsPerBeat / speed + 0.4: finishTry()
+        default: break
+        }
+    }
+
+    /// Fills in a graded attempt for documentation screenshots.
+    func stage(beat: Double, riff: Int, result r: RiffResult?, phase p: Phase) {
+        timer?.invalidate()
+        selection = riff...riff; clock.beat = beat; streak = passesNeeded; result = r; phase = p; practicing = r != nil; attempts = r == nil ? 0 : 3
+    }
+}

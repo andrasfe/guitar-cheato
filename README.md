@@ -1,0 +1,58 @@
+# Guitar Cheato
+
+A native macOS app for learning guitar solos riff by riff. It turns a lesson video into an animated tab and
+fretboard, plays each riff at any speed, then listens and watches while you play it back, and repeats the riff
+until you get it right.
+
+![Playing a riff](docs/play.png)
+
+## Run it
+
+Needs macOS 14 or later and Xcode.
+
+```sh
+./build.sh run
+```
+
+## Practise
+
+| | |
+|---|---|
+| **Space** | play or pause; at the end of a riff, move on to the next |
+| **R** | replay the riff |
+| **← →** | previous or next riff |
+| **↑ ↓** | faster or slower (20% to 125%) |
+| **P** | Practice: hear it, play it, get graded, repeat until it's right |
+
+Shift-click a second riff to join them. "Stop after each riff" and "Loop" are next to the transport.
+The guitar guide is synthesised from the tab, so it stays clean at slow speeds. If you imported the video
+yourself, its own audio plays alongside and slows down with it.
+
+### How it judges you
+
+- **Microphone or audio interface**: which notes you played, whether bends reach pitch, and timing. This decides
+  most of the grade. On an interface, either of the first two inputs works.
+- **Webcam**: whether your fretting hand is at the right frets, to within about two frets. It can't tell strings
+  apart. Press *Mark the neck* and click the four corners of the string length; the app then follows the guitar as
+  you move. Without the camera, or when your hand is hidden, you are graded by ear alone and the app says so.
+
+Use headphones, or keep the click low, if the microphone picks up your speakers. If your guitar is in standard
+tuning and the song isn't, change *My tuning* and everything is transposed to match.
+
+Sound and video are analysed on your Mac and never saved or sent.
+
+![A graded try](docs/graded.png)
+
+## Add a song
+
+See [docs/IMPORTING.md](docs/IMPORTING.md). Videos and their audio are git-ignored and a commit hook rejects them.
+After cloning, enable it with `git config core.hooksPath .githooks`.
+
+## Develop
+
+`Sources/SoloCore` has the song model, synth, pitch detector, grader and hand tracker; `Sources/GuitarCheato` is the app.
+
+```sh
+swift build -c release --build-tests && swift test -c release --skip-build --parallel
+./build.sh && tools/selftest.sh     # silent run of the audio engine and practice loop
+```

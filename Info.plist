@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Guitar Cheato</string>
+<key>CFBundleExecutable</key><string>GuitarCheato</string>
+<key>CFBundleIdentifier</key><string>io.github.andrasfe.guitar-cheato</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>Checks that your fretting hand is at the right frets. Video stays on this Mac and is never saved.</string>
+<key>NSMicrophoneUsageDescription</key><string>Listens to your playing to check notes, bends and timing. Audio stays on this Mac and is never saved.</string>
+<key>NSCameraUseContinuityCameraDeviceType</key><true/>
+</dict></plist>
