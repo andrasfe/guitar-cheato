@@ -16,6 +16,8 @@ public struct Song: Codable, Sendable {
     public var riffs: [Riff]
 
     public var secondsPerBeat: Double { 60 / tempo }
+    /// Semitones the song's tuning sits from standard E (E flat = -1).
+    public var standardOffset: Int { tuning[0] - 64 }
     public var totalBeats: Double { Double(bars * beatsPerBar) }
 
     public static func load(_ url: URL) throws -> Song {

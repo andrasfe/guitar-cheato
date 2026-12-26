@@ -147,6 +147,7 @@ struct StatusLine: View {
     }
 
     private func feedback(_ r: RiffResult) -> String {
+        if let t = coach.tuningHint { return "Right riff, but your guitar sounds tuned to \(tuningTitle(t)). Change My guitar under Sound and try again." }
         var out: [String] = []
         let bad = zip(r.notes, r.verdicts).compactMap { n, v -> String? in
             let at = "bar \(Int(n.beat) / coach.song.beatsPerBar + 1), fret \(n.fret)"
@@ -210,11 +211,12 @@ struct SettingsPanel: View {
             level("Guitar guide", $coach.synthVolume)
             if coach.current.audio != nil { level("Lesson audio", $coach.lessonVolume) }
             level("Click", $coach.clickVolume)
-            Picker("My tuning", selection: $coach.transpose) {
-                Text("As recorded (\(coach.song.tuningName.split(separator: " ").last ?? ""))").tag(0)
-                Text("One semitone up").tag(1)
-                Text("One semitone down").tag(-1)
+            Picker("My guitar", selection: $coach.guitarTuning) {
+                ForEach([1, 0, -1, -2, -3], id: \.self) { Text(tuningTitle($0)).tag($0) }
             }.font(.system(size: 12))
+            Text(coach.transpose == 0 ? "Same tuning as the recording."
+                 : "Recorded in \(tuningTitle(coach.songTuning)). I've shifted the sound to your guitar, so play the frets as shown.")
+                .font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
         }
         Panel(title: "Practice") {
             Picker("Pass at", selection: $coach.passMark) { Text("65%").tag(0.65); Text("80%").tag(0.8); Text("90%").tag(0.9) }

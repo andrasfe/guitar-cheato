@@ -101,6 +101,17 @@ public struct RiffGrader {
                           timingMs: jitter * 1000, shiftMs: best.shift * 1000, hand: gradeHand(notes, hand))
     }
 
+    /// The right riff, but evenly a step or two off: the guitar is tuned differently from the setting.
+    public func tuningMismatch(_ frames: [PitchFrame], score: Double) -> Int? {
+        guard score < 0.6 else { return nil }
+        let tries = [-1, 1, -2, 2].map { step -> (Int, Double) in
+            var other = self; other.transpose += step
+            return (step, other.grade(frames).score)
+        }
+        let best = tries.max { $0.1 < $1.1 }!
+        return best.1 >= 0.65 && best.1 > score + 0.3 ? best.0 : nil
+    }
+
     private func span(_ n: Note) -> (Double, Double) {
         ((n.beat - riff.start) * spb, (n.end - riff.start) * spb)
     }

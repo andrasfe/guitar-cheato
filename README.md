@@ -36,8 +36,8 @@ yourself, its own audio plays alongside and slows down with it.
   apart. Press *Mark the neck* and click the four corners of the string length; the app then follows the guitar as
   you move. Without the camera, or when your hand is hidden, you are graded by ear alone and the app says so.
 
-Use headphones, or keep the click low, if the microphone picks up your speakers. If your guitar is in standard
-tuning and the song isn't, change *My tuning* and everything is transposed to match.
+Use headphones, or keep the click low, if the microphone picks up your speakers. Set *My guitar* to how your
+guitar is tuned; songs recorded in another tuning are shifted to match, and the fret numbers stay the same.
 
 Sound and video are analysed on your Mac and never saved or sent.
 

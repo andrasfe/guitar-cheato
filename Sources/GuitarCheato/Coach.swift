@@ -48,7 +48,10 @@ final class Coach: ObservableObject {
     @Published var speed: Double { didSet { guard speed != oldValue else { return }; save(speed, "speed"); speedChanged() } }
     @Published var stopAfterRiff: Bool { didSet { save(stopAfterRiff, "stopAfterRiff"); if phase == .playing { restartFromHere() } } }
     @Published var loop: Bool { didSet { save(loop, "loop"); if phase == .playing { restartFromHere() } } }
-    @Published var transpose: Int { didSet { save(transpose, "transpose"); if phase != .idle { stop() } } }
+    /// How the player's own guitar is tuned, in semitones from standard E. Songs are shifted to fit it.
+    @Published var guitarTuning: Int { didSet { save(guitarTuning, "guitarTuning"); tuningHint = nil; if phase != .idle { stop() } } }
+    /// Set when a try only makes sense on a guitar tuned differently from the setting.
+    @Published private(set) var tuningHint: Int?
     @Published var passMark: Double { didSet { save(passMark, "passMark") } }
     @Published var passesNeeded: Int { didSet { save(passesNeeded, "passesNeeded") } }
     @Published var demoEveryTime: Bool { didSet { save(demoEveryTime, "demoEveryTime") } }
@@ -57,6 +60,8 @@ final class Coach: ObservableObject {
     @Published var clickVolume: Double { didSet { save(clickVolume, "clickVolume"); player.clickVolume = Float(clickVolume) } }
 
     var song: Song { current.song }
+    var songTuning: Int { song.standardOffset }
+    var transpose: Int { guitarTuning - songTuning }
     var range: Riff {
         let a = song.riffs[selection.lowerBound], b = song.riffs[selection.upperBound]
         return Riff(name: selection.count == 1 ? a.name : "\(a.name) → \(b.name)", start: a.start, end: b.end)
@@ -77,7 +82,7 @@ final class Coach: ObservableObject {
         func get<T>(_ k: String, _ v: T) -> T { d.object(forKey: k) as? T ?? v }
         current = library.first { $0.slug == d.string(forKey: "song") } ?? first
         speed = get("speed", 0.6); stopAfterRiff = get("stopAfterRiff", true); loop = get("loop", false)
-        transpose = get("transpose", 0); passMark = get("passMark", 0.8); passesNeeded = get("passesNeeded", 1)
+        guitarTuning = get("guitarTuning", 0); passMark = get("passMark", 0.8); passesNeeded = get("passesNeeded", 1)
         demoEveryTime = get("demoEveryTime", true)
         synthVolume = get("synthVolume", 0.8); lessonVolume = get("lessonVolume", 0.6); clickVolume = get("clickVolume", 0.6)
         player.synthVolume = Float(synthVolume); player.lessonVolume = Float(lessonVolume); player.clickVolume = Float(clickVolume)
@@ -152,7 +157,7 @@ final class Coach: ObservableObject {
     // MARK: Practice: hear it, play it, get graded, repeat until it is right
 
     func practice() {
-        message = nil; result = nil; practicing = true; silentTries = 0
+        message = nil; result = nil; tuningHint = nil; practicing = true; silentTries = 0
         if mic.status != .running, simulatedPlaying == nil { mic.start() }
         demo()
     }
@@ -170,10 +175,12 @@ final class Coach: ObservableObject {
     private func finishTry() {
         let shift = riffStart
         if let sim = simulatedPlaying { heard = sim(range, speed).map { PitchFrame(time: $0.time + shift, midi: $0.midi, rms: $0.rms) } }
+        let frames = heard.map { PitchFrame(time: $0.time - shift, midi: $0.midi, rms: $0.rms) }
         let g = RiffGrader(song: song, riff: range, speed: speed, transpose: transpose)
-            .grade(heard.map { PitchFrame(time: $0.time - shift, midi: $0.midi, rms: $0.rms) },
-                   hand: seen.map { HandFrame(time: $0.time - shift, frets: $0.frets) })
+            .grade(frames, hand: seen.map { HandFrame(time: $0.time - shift, frets: $0.frets) })
         phase = .result; result = g; attempts += 1
+        tuningHint = RiffGrader(song: song, riff: range, speed: speed, transpose: transpose)
+            .tuningMismatch(frames, score: g.score).map { guitarTuning + $0 }
         if heard.allSatisfy({ $0.midi == nil }) {
             silentTries += 1
             if silentTries >= 2 {

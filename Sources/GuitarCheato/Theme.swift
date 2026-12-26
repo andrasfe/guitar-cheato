@@ -26,6 +26,10 @@ extension NoteVerdict {
 
 func noteName(_ midi: Int) -> String { ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"][((midi % 12) + 12) % 12] }
 
+func tuningTitle(_ offset: Int) -> String {
+    switch offset { case 0: "standard E"; case -1: "E♭ (half step down)"; case -2: "D (whole step down)"; default: noteName(64 + offset) }
+}
+
 func bendLabel(_ st: Double) -> String {
     switch st { case 0.5: "¼"; case 1: "½"; case 2: "full"; case 3: "1½"; default: String(format: "%g", st / 2) }
 }

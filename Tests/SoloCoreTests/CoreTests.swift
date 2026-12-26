@@ -31,6 +31,18 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    /// A standard-E guitar on this E flat song: every riff passes once shifted, and is recognised when it is not.
+    func testStandardTunedGuitar() {
+        XCTAssertEqual(song.standardOffset, -1)
+        for r in song.riffs {
+            let audio = GuitarSynth.render(song, from: r.start, to: r.end, speed: 0.6, transpose: 1)
+            let frames = PitchDetector(sampleRate: 44_100).process(audio + [Float](repeating: 0, count: 8_000), at: 0)
+            XCTAssertGreaterThanOrEqual(RiffGrader(song: song, riff: r, speed: 0.6, transpose: 1).grade(frames).score, 0.9, r.name)
+            let wrong = RiffGrader(song: song, riff: r, speed: 0.6)
+            XCTAssertEqual(wrong.tuningMismatch(frames, score: wrong.grade(frames).score), 1, r.name)
+        }
+    }
+
     func testOneWrongNoteIsReported() {
         var s = song
         let r = s.riffs[0], i = s.notes.firstIndex { $0.beat == 4 }!

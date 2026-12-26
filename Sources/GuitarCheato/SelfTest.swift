@@ -12,7 +12,7 @@ enum SelfTest {
         guard !running else { return }
         running = true
         Task { @MainActor in
-            coach.stopAfterRiff = true; coach.player.muteOutput()
+            coach.stopAfterRiff = true; coach.guitarTuning = coach.songTuning; coach.player.muteOutput()
             let which = CommandLine.arguments.last ?? ""
             switch which {
             case "practice": await practice(coach)
@@ -112,6 +112,7 @@ enum SelfTest {
         c.practice()
         _ = await wait(40) { tries == 2 && c.phase == .result }
         check(c.selection == 10...10 && c.result?.passed(threshold: 0.8) == false, "two wrong tries keep repeating the riff")
+        check(c.tuningHint == c.guitarTuning + 1, "playing it all a half step high points to the tuning")
         let moved = await wait(40) { c.selection == 11...11 }
         check(moved && tries == 3 && c.best[c.song.riffs[10].name] != nil, "the first right try moves on to the next riff")
     }

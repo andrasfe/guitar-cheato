@@ -6,6 +6,7 @@ import SwiftUI
 enum Screenshots {
     static func write(to dir: String) {
         guard let coach = Coach() else { exit(1) }
+        coach.guitarTuning = coach.songTuning
         coach.camera.devices = []; coach.mic.devices = []   // no device names in published pictures
         var result: RiffResult?
         do {   // an attempt with one flat bend and one wrong note
