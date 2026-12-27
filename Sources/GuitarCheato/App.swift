@@ -125,6 +125,7 @@ struct StatusLine: View {
     }
     private var title: String {
         if coach.result != nil {
+            if passed, coach.loop { return "Got it!" + (coach.streak > 1 ? " \(coach.streak) in a row" : "") }
             if passed { return coach.streak < coach.passesNeeded ? "Got it. \(coach.passesNeeded - coach.streak) more in a row" : "Got it!" }
             return "Not yet. Let's repeat it" + (coach.attempts > 1 ? " (try \(coach.attempts))" : "")
         }
@@ -141,8 +142,8 @@ struct StatusLine: View {
         switch coach.phase {
         case .demo: return "You play it next."
         case .countIn, .yourTurn: return "Play along with the clicks. I'm listening."
-        case .playing: return "Space pauses, R replays this riff."
-        default: return coach.atEnd ? "R replays it, Space moves on to the next riff." : "Space plays it. Press Practice to have me check your playing."
+        case .playing: return coach.loop ? "Repeats until you press Space. R starts it over." : "Space pauses, R replays this riff."
+        default: return coach.atEnd && !coach.loop ? "R replays it, Space moves on to the next riff." : "Space plays it. Press Practice to have me check your playing."
         }
     }
 
@@ -220,7 +221,7 @@ struct SettingsPanel: View {
         }
         Panel(title: "Practice") {
             Picker("Pass at", selection: $coach.passMark) { Text("65%").tag(0.65); Text("80%").tag(0.8); Text("90%").tag(0.9) }
-            Picker("In a row", selection: $coach.passesNeeded) { Text("once").tag(1); Text("twice").tag(2); Text("3 times").tag(3) }
+            Picker("In a row", selection: $coach.passesNeeded) { Text("once").tag(1); Text("twice").tag(2); Text("3 times").tag(3) }.disabled(coach.loop)
             Toggle("Play it to me again after a miss", isOn: $coach.demoEveryTime)
             Toggle("Fretboard from player's view", isOn: $playerView)
         }.font(.system(size: 12))
@@ -271,10 +272,10 @@ struct Transport: View {
                 Text(coach.practicing ? "Stop practice" : "Practice").font(.system(size: 15, weight: .semibold))
                     .padding(.horizontal, 20).frame(height: 42).foregroundStyle(Ink.bg)
                     .background(coach.practicing ? Ink.good : Ink.amber, in: RoundedRectangle(cornerRadius: 10))
-            }.buttonStyle(.plain).keyboardShortcut("p", modifiers: []).help("Hear it, play it, repeat until it's right (P)")
+            }.buttonStyle(.plain).keyboardShortcut("p", modifiers: []).help("Hear it, play it, get graded, repeat (P)")
             Divider().frame(height: 26)
             Toggle("Stop after each riff", isOn: $coach.stopAfterRiff).disabled(coach.loop)
-            Toggle("Loop", isOn: $coach.loop)
+            Toggle("Repeat until I stop", isOn: $coach.loop).help("Play and Practice stay on the selected section. Untick to move on to the next riff.")
             Spacer()
             HStack(spacing: 4) {
                 ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { s in

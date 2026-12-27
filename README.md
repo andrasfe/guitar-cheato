@@ -18,13 +18,15 @@ Needs macOS 14 or later and Xcode.
 
 | | |
 |---|---|
-| **Space** | play or pause; at the end of a riff, move on to the next |
+| **Space** | play or pause |
 | **R** | replay the riff |
 | **← →** | previous or next riff |
 | **↑ ↓** | faster or slower (20% to 125%) |
-| **P** | Practice: hear it, play it, get graded, repeat until it's right |
+| **P** | Practice: hear it, play it, get graded, repeat |
 
-Shift-click a second riff to join them. "Stop after each riff" and "Loop" are next to the transport.
+Click a riff to select it, and shift-click a second one to join them. Play and Practice repeat the selection until
+you stop them. Untick *Repeat until I stop* to have Practice move on once you get a riff right, and Play stop after
+each riff or run on through the solo.
 The guitar guide is synthesised from the tab, so it stays clean at slow speeds. If you imported the video
 yourself, its own audio plays alongside and slows down with it.
 

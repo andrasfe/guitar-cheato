@@ -47,7 +47,8 @@ final class Coach: ObservableObject {
 
     @Published var speed: Double { didSet { guard speed != oldValue else { return }; save(speed, "speed"); speedChanged() } }
     @Published var stopAfterRiff: Bool { didSet { save(stopAfterRiff, "stopAfterRiff"); if phase == .playing { restartFromHere() } } }
-    @Published var loop: Bool { didSet { save(loop, "loop"); if phase == .playing { restartFromHere() } } }
+    /// Play and practice stay on the selected section until the player stops them.
+    @Published var loop: Bool { didSet { save(loop, "repeatSection"); if phase == .playing { restartFromHere() } } }
     /// How the player's own guitar is tuned, in semitones from standard E. Songs are shifted to fit it.
     @Published var guitarTuning: Int { didSet { save(guitarTuning, "guitarTuning"); tuningHint = nil; if phase != .idle { stop() } } }
     /// Set when a try only makes sense on a guitar tuned differently from the setting.
@@ -81,7 +82,7 @@ final class Coach: ObservableObject {
         let d = prefs
         func get<T>(_ k: String, _ v: T) -> T { d.object(forKey: k) as? T ?? v }
         current = library.first { $0.slug == d.string(forKey: "song") } ?? first
-        speed = get("speed", 0.6); stopAfterRiff = get("stopAfterRiff", true); loop = get("loop", false)
+        speed = get("speed", 0.6); stopAfterRiff = get("stopAfterRiff", true); loop = get("repeatSection", true)
         guitarTuning = get("guitarTuning", 0); passMark = get("passMark", 0.8); passesNeeded = get("passesNeeded", 1)
         demoEveryTime = get("demoEveryTime", true)
         synthVolume = get("synthVolume", 0.8); lessonVolume = get("lessonVolume", 0.6); clickVolume = get("clickVolume", 0.6)
@@ -122,7 +123,7 @@ final class Coach: ObservableObject {
 
     func toggle() {
         if practicing || phase != .idle { let b = clock.beat; stop(); clock.beat = b; return }
-        if atEnd, selection.upperBound + 1 < song.riffs.count { select(selection.upperBound + 1) }
+        if atEnd, !loop, selection.upperBound + 1 < song.riffs.count { select(selection.upperBound + 1) }
         play(from: atEnd ? range.start : max(clock.beat, range.start))
     }
     func replay() { if practicing { stop(); practice() } else { play(from: range.start) } }
@@ -183,12 +184,14 @@ final class Coach: ObservableObject {
             .tuningMismatch(frames, score: g.score).map { guitarTuning + $0 }
         if heard.allSatisfy({ $0.midi == nil }) {
             silentTries += 1
-            if silentTries >= 2 {
+            if silentTries >= 2, loop {
+                message = "I can't hear any notes. Check the microphone choice and level. I'll keep repeating until you stop me."
+            } else if silentTries >= 2 {
                 stop(); result = g
                 message = "I didn't hear any notes twice in a row. Check the microphone choice and level, then press Practice."
                 return
             }
-        } else { silentTries = 0 }
+        } else { silentTries = 0; message = nil }
 
         let ok = g.passed(threshold: passMark)
         streak = ok ? streak + 1 : 0
@@ -199,9 +202,8 @@ final class Coach: ObservableObject {
             if ok { best[r.name] = max(best[r.name] ?? 0, s) }
         }
         if ok { save(best, "progress/\(current.slug)") }
-        let done = ok && streak >= passesNeeded
-        after(done ? 2.0 : 2.8) { [self] in
-            if done {
+        after(ok ? 2.0 : 2.8) { [self] in
+            if ok, !loop, streak >= passesNeeded {
                 guard selection.upperBound + 1 < song.riffs.count else { stop(); message = "That was the last riff. You've played the whole solo!"; return }
                 select(selection.upperBound + 1)
             } else if demoEveryTime && !ok { demo() } else { yourTurn() }

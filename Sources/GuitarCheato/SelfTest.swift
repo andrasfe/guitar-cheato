@@ -2,7 +2,7 @@ import AVFoundation
 import SoloCore
 import SwiftUI
 
-/// `GuitarCheato --selftest sync1|sync2|sync3|practice|silence`: silently exercises the real audio engine and practice loop.
+/// `GuitarCheato --selftest sync1|sync2|sync3|practice|silence|repeat`: silently exercises the real audio engine and practice loop.
 @MainActor
 enum SelfTest {
     private static var running = false
@@ -12,11 +12,12 @@ enum SelfTest {
         guard !running else { return }
         running = true
         Task { @MainActor in
-            coach.stopAfterRiff = true; coach.guitarTuning = coach.songTuning; coach.player.muteOutput()
+            coach.stopAfterRiff = true; coach.loop = false; coach.guitarTuning = coach.songTuning; coach.player.muteOutput()
             let which = CommandLine.arguments.last ?? ""
             switch which {
             case "practice": await practice(coach)
             case "silence": await silence(coach)
+            case "repeat": await repeats(coach)
             case "sync1": await sync(coach, riff: 9, speed: 1)
             case "sync2": await sync(coach, riff: 10, speed: 0.5)
             case "sync3": await sync(coach, riff: 2, speed: 0.8)
@@ -115,6 +116,32 @@ enum SelfTest {
         check(c.tuningHint == c.guitarTuning + 1, "playing it all a half step high points to the tuning")
         let moved = await wait(40) { c.selection == 11...11 }
         check(moved && tries == 3 && c.best[c.song.riffs[10].name] != nil, "the first right try moves on to the next riff")
+    }
+
+    /// With "Repeat until I stop" on, neither playing, passing nor silence leaves the section.
+    private static func repeats(_ c: Coach) async {
+        c.loop = true; c.stopAfterRiff = false; c.speed = 1.25; c.select(10); c.replay()
+        var starts = Set<Double>()
+        _ = await wait(40) { if c.phase == .playing { starts.insert(c.riffStart) }; return starts.count == 4 }
+        check(starts.count == 4 && c.selection == 10...10, "playing starts the section over, 4 times so far")
+        c.toggle()
+        let still = await wait(1) { c.phase != .idle }
+        check(!still, "pausing ends the repeat")
+
+        var tries = 0
+        c.simulatedPlaying = { r, s in
+            tries += 1
+            guard tries < 3 else { return [] }
+            return PitchDetector(sampleRate: 44_100).process(GuitarSynth.render(c.song, from: r.start, to: r.end, speed: s), at: 0.05)
+        }
+        c.practice()
+        _ = await wait(40) { tries == 2 && c.phase == .result }
+        check(c.streak == 2 && c.selection == 10...10, "two right tries in practice stay on the section")
+        _ = await wait(60) { tries == 5 && c.phase == .result }
+        check(tries == 5 && c.practicing && c.message != nil, "three silent tries keep going, with a message")
+        c.stop()
+        let restarted = await wait(4) { c.phase != .idle }
+        check(!restarted && c.selection == 10...10, "stopping practice ends the repeat")
     }
 
     private static func silence(_ c: Coach) async {
