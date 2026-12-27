@@ -74,6 +74,19 @@ struct Fretboard: View {
         // What comes next: rings that close in as their moment arrives.
         let ahead = 1.6
         let coming = song.notes.filter { $0.beat > now + 1e-6 && $0.beat < min(now + ahead, range.end - 1e-3) && !$0.muted }
+        // Where you have been in this section: faint, the latest a little stronger. Coming and current notes draw over it.
+        var visited: [(note: Note, spot: CGPoint)] = []
+        for n in song.notes where n.beat >= range.start - 1e-3 && n.end <= now && n.beat < range.end - 1e-3 && !n.muted {
+            visited.removeAll { $0.spot == spot(n) }
+            visited.append((n, spot(n)))
+        }
+        for (i, v) in visited.enumerated() where !active.contains(where: { spot($0) == v.spot }) {
+            let latest = i == visited.count - 1, p = v.spot
+            g.fill(Path(ellipseIn: CGRect(x: p.x - 13, y: p.y - 13, width: 26, height: 26)), with: .color(Ink.amber.opacity(latest ? 0.30 : 0.17)))
+            if !coming.contains(where: { spot($0) == p }) {
+                g.draw(Text("\(v.note.fret)").font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(latest ? 0.60 : 0.42)), at: p)
+            }
+        }
         if let next = coming.first {
             let from = active.last.map { CGPoint(x: spot($0).x, y: spot($0).y + push($0)) }
             if let from, from != spot(next) {

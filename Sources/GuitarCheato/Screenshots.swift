@@ -17,7 +17,7 @@ enum Screenshots {
             let audio = GuitarSynth.render(s, from: r.start, to: r.end, speed: 0.5)
             result = RiffGrader(song: coach.song, riff: r, speed: 0.5).grade(PitchDetector(sampleRate: 44_100).process(audio, at: 0))
         }
-        shot(coach, 15.4, 2, nil, .playing, "\(dir)/play.png")
+        shot(coach, 19.1, 2, nil, .playing, "\(dir)/play.png")
         shot(coach, 72.6, 12, result, .result, "\(dir)/graded.png")
         exit(0)
     }
