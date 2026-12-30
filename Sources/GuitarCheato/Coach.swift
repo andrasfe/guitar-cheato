@@ -36,8 +36,13 @@ final class Coach: ObservableObject {
 
     @Published private(set) var current: LibrarySong
     @Published private(set) var phase = Phase.idle
-    /// Selected riffs; shift-click extends it so neighbouring riffs can be joined.
-    @Published private(set) var selection: ClosedRange<Int> = 0...0
+    /// Selected riffs. Neighbours are joined and played as one; separate groups are played one after another.
+    @Published private(set) var selection: IndexSet = [0]
+    /// Which of those groups is up.
+    @Published private(set) var part = 0
+    /// Plain clicks add and remove riffs instead of replacing the selection.
+    @Published var pickSeveral = false
+    private var anchor = 0
     @Published private(set) var result: RiffResult?
     @Published private(set) var attempts = 0
     @Published private(set) var streak = 0
@@ -63,9 +68,11 @@ final class Coach: ObservableObject {
     var song: Song { current.song }
     var songTuning: Int { song.standardOffset }
     var transpose: Int { guitarTuning - songTuning }
+    var groups: [ClosedRange<Int>] { selection.rangeView.map { $0.lowerBound...($0.upperBound - 1) } }
+    var group: ClosedRange<Int> { let g = groups; return g[min(part, g.count - 1)] }
     var range: Riff {
-        let a = song.riffs[selection.lowerBound], b = song.riffs[selection.upperBound]
-        return Riff(name: selection.count == 1 ? a.name : "\(a.name) → \(b.name)", start: a.start, end: b.end)
+        let a = song.riffs[group.lowerBound], b = song.riffs[group.upperBound]
+        return Riff(name: group.count == 1 ? a.name : "\(a.name) → \(b.name)", start: a.start, end: b.end)
     }
 
     private(set) var riffStart = 0.0          // host time at which `playFrom` is heard
@@ -103,19 +110,50 @@ final class Coach: ObservableObject {
 
     func open(_ s: LibrarySong) {
         stop(); current = s; save(s.slug, "song"); player.setLesson(s.audio)
-        selection = 0...0; clock.beat = 0; result = nil; loadProgress()
+        selection = [0]; part = 0; anchor = 0; clock.beat = 0; result = nil; loadProgress()
     }
 
-    func select(_ i: Int, extend: Bool = false) {
+    func select(_ i: Int) {
         let i = min(max(0, i), song.riffs.count - 1)
-        let wasPlaying = phase == .playing, wasPracticing = practicing
-        stop()
-        selection = extend ? min(i, selection.lowerBound)...max(i, selection.upperBound) : i...i
-        clock.beat = range.start; result = nil; attempts = 0; streak = 0; silentTries = 0
+        anchor = i
+        resuming { selection = [i]; part = 0 }
+    }
+
+    /// Adds riff `i`, or takes it out again. The last one stays.
+    func toggleSelected(_ i: Int) {
+        var s = selection
+        if s.contains(i) { s.remove(i) } else { s.insert(i) }
+        anchor = i
+        if !s.isEmpty { change(to: s) }
+    }
+
+    /// Adds everything from the last clicked riff through `i`.
+    func selectThrough(_ i: Int) { change(to: selection.union(IndexSet(integersIn: min(anchor, i)...max(anchor, i)))) }
+
+    /// Changes the selection without interrupting the group that is being played, if that one stays as it is.
+    private func change(to s: IndexSet) {
+        let old = group
+        let at = { (gs: [ClosedRange<Int>]) in gs.firstIndex { $0.overlaps(old) } ?? 0 }
+        let new = s.rangeView.map { $0.lowerBound...($0.upperBound - 1) }
+        let keeps = new[at(new)] == old && (loop || stopAfterRiff || practicing || phase == .idle)
+        if keeps { selection = s; part = at(new) } else { resuming { selection = s; part = at(new) } }
+    }
+
+    /// Applies a change of riff and carries on with whatever was going on.
+    private func resuming(_ change: () -> Void) {
+        let wasPracticing = practicing, wasPlaying = !practicing && (phase == .playing || phase == .starting)
+        stop(); change(); rewind()
         if wasPracticing { practice() } else if wasPlaying { play(from: range.start) }
     }
-    func next() { select(selection.upperBound + 1) }
-    func previous() { select(clock.beat - range.start > 1 && phase == .playing ? selection.lowerBound : selection.lowerBound - 1) }
+    private func rewind() { clock.beat = range.start; result = nil; attempts = 0; streak = 0; silentTries = 0 }
+    private func go(toPart p: Int) { resuming { part = (p + groups.count) % groups.count } }
+
+    /// With several groups selected, next and previous step through those.
+    func next() { if groups.count > 1 { go(toPart: part + 1) } else { select(group.upperBound + 1) } }
+    func previous() {
+        if clock.beat - range.start > 1, phase == .playing { play(from: range.start) }
+        else if groups.count > 1 { go(toPart: part - 1) } else { select(group.lowerBound - 1) }
+    }
 
     // MARK: Transport
 
@@ -123,7 +161,7 @@ final class Coach: ObservableObject {
 
     func toggle() {
         if practicing || phase != .idle { let b = clock.beat; stop(); clock.beat = b; return }
-        if atEnd, !loop, selection.upperBound + 1 < song.riffs.count { select(selection.upperBound + 1) }
+        if atEnd, !loop, groups.count > 1 || group.upperBound + 1 < song.riffs.count { next() }
         play(from: atEnd ? range.start : max(clock.beat, range.start))
     }
     func replay() { if practicing { stop(); practice() } else { play(from: range.start) } }
@@ -134,7 +172,7 @@ final class Coach: ObservableObject {
 
     private func play(from beat: Double) {
         message = nil; result = nil; practicing = false
-        begin(from: beat, to: stopAfterRiff || loop ? range.end : song.totalBeats, countIn: 0, guitar: true, click: false, then: .playing)
+        begin(from: beat, to: stopAfterRiff || loop || groups.count > 1 ? range.end : song.totalBeats, countIn: 0, guitar: true, click: false, then: .playing)
     }
 
     private func begin(from a: Double, to b: Double, countIn: Int, guitar: Bool, click: Bool, then p: Phase) {
@@ -195,7 +233,7 @@ final class Coach: ObservableObject {
 
         let ok = g.passed(threshold: passMark)
         streak = ok ? streak + 1 : 0
-        for i in selection {   // joined riffs are each credited with their own part
+        for i in group {   // joined riffs are each credited with their own part
             let r = song.riffs[i]
             let part = zip(g.notes, g.verdicts).filter { $0.0.beat >= r.start - 1e-3 && $0.0.beat < r.end - 1e-3 && $0.1 != .skipped }
             let s = part.reduce(0.0) { a, x in if case .hit = x.1 { a + 1 } else if case .bendOff = x.1 { a + 0.5 } else { a } } / Double(max(1, part.count))
@@ -203,9 +241,11 @@ final class Coach: ObservableObject {
         }
         if ok { save(best, "progress/\(current.slug)") }
         after(ok ? 2.0 : 2.8) { [self] in
-            if ok, !loop, streak >= passesNeeded {
-                guard selection.upperBound + 1 < song.riffs.count else { stop(); message = "That was the last riff. You've played the whole solo!"; return }
-                select(selection.upperBound + 1)
+            if ok, groups.count > 1, loop || (streak >= passesNeeded && part + 1 < groups.count) {
+                go(toPart: part + 1)
+            } else if ok, !loop, streak >= passesNeeded {
+                guard group.upperBound + 1 < song.riffs.count else { stop(); message = "That was the last riff. You've played the whole solo!"; return }
+                select(group.upperBound + 1)
             } else if demoEveryTime && !ok { demo() } else { yourTurn() }
         }
     }
@@ -228,9 +268,10 @@ final class Coach: ObservableObject {
         case .countIn where beat >= playFrom: phase = .yourTurn
         case .playing:
             if beat >= playTo {
-                if loop { play(from: range.start) } else { player.stop(); phase = .idle }
-            } else if !stopAfterRiff, !loop, let i = song.riffs.lastIndex(where: { $0.start <= beat }), !selection.contains(i) {
-                selection = i...i
+                if groups.count > 1, loop || (!stopAfterRiff && part + 1 < groups.count) { go(toPart: part + 1) }
+                else if loop { play(from: range.start) } else { player.stop(); phase = .idle }
+            } else if !stopAfterRiff, !loop, groups.count == 1, let i = song.riffs.lastIndex(where: { $0.start <= beat }), !selection.contains(i) {
+                selection = [i]; anchor = i
             }
         case .demo where beat >= playTo: yourTurn()
         // Leave a moment for the last note and the input latency.
@@ -240,8 +281,8 @@ final class Coach: ObservableObject {
     }
 
     /// Fills in a graded attempt for documentation screenshots.
-    func stage(beat: Double, riff: Int, result r: RiffResult?, phase p: Phase) {
+    func stage(beat: Double, riff: Int, also: [Int] = [], result r: RiffResult?, phase p: Phase) {
         timer?.invalidate()
-        selection = riff...riff; clock.beat = beat; streak = passesNeeded; result = r; phase = p; practicing = r != nil; attempts = r == nil ? 0 : 3
+        selection = IndexSet([riff] + also); part = 0; pickSeveral = !also.isEmpty; clock.beat = beat; streak = passesNeeded; result = r; phase = p; practicing = r != nil; attempts = r == nil ? 0 : 3
     }
 }

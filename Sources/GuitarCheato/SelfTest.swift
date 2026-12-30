@@ -2,7 +2,7 @@ import AVFoundation
 import SoloCore
 import SwiftUI
 
-/// `GuitarCheato --selftest sync1|sync2|sync3|practice|silence|repeat`: silently exercises the real audio engine and practice loop.
+/// `GuitarCheato --selftest sync1|sync2|sync3|practice|silence|repeat|several|rounds`: silently exercises the real audio engine and practice loop.
 @MainActor
 enum SelfTest {
     private static var running = false
@@ -18,6 +18,8 @@ enum SelfTest {
             case "practice": await practice(coach)
             case "silence": await silence(coach)
             case "repeat": await repeats(coach)
+            case "several": await several(coach)
+            case "rounds": await rounds(coach)
             case "sync1": await sync(coach, riff: 9, speed: 1)
             case "sync2": await sync(coach, riff: 10, speed: 0.5)
             case "sync3": await sync(coach, riff: 2, speed: 0.8)
@@ -79,7 +81,7 @@ enum SelfTest {
             let r = c.range, seconds = (r.end - r.start) * song.secondsPerBeat / speed
             let t0 = c.riffStart - c.player.outputLatency
             let stopped = await wait(seconds + 2) { c.phase == .idle }
-            check(stopped && c.atEnd && c.selection == riff...riff, "riff \(riff + 1) at \(Int(speed * 100))% plays and stops at its end")
+            check(stopped && c.atEnd && c.selection == [riff], "riff \(riff + 1) at \(Int(speed * 100))% plays and stops at its end")
             let n = Int(seconds / 0.005)
             let env = { (s: [Float], sr: Double, stretch: Double) -> [Float] in
                 var e = [Float](repeating: 0, count: n)
@@ -112,9 +114,9 @@ enum SelfTest {
         }
         c.practice()
         _ = await wait(40) { tries == 2 && c.phase == .result }
-        check(c.selection == 10...10 && c.result?.passed(threshold: 0.8) == false, "two wrong tries keep repeating the riff")
+        check(c.selection == [10] && c.result?.passed(threshold: 0.8) == false, "two wrong tries keep repeating the riff")
         check(c.tuningHint == c.guitarTuning + 1, "playing it all a half step high points to the tuning")
-        let moved = await wait(40) { c.selection == 11...11 }
+        let moved = await wait(40) { c.selection == [11] }
         check(moved && tries == 3 && c.best[c.song.riffs[10].name] != nil, "the first right try moves on to the next riff")
     }
 
@@ -123,7 +125,7 @@ enum SelfTest {
         c.loop = true; c.stopAfterRiff = false; c.speed = 1.25; c.select(10); c.replay()
         var starts = Set<Double>()
         _ = await wait(40) { if c.phase == .playing { starts.insert(c.riffStart) }; return starts.count == 4 }
-        check(starts.count == 4 && c.selection == 10...10, "playing starts the section over, 4 times so far")
+        check(starts.count == 4 && c.selection == [10], "playing starts the section over, 4 times so far")
         c.toggle()
         let still = await wait(1) { c.phase != .idle }
         check(!still, "pausing ends the repeat")
@@ -136,12 +138,51 @@ enum SelfTest {
         }
         c.practice()
         _ = await wait(40) { tries == 2 && c.phase == .result }
-        check(c.streak == 2 && c.selection == 10...10, "two right tries in practice stay on the section")
+        check(c.streak == 2 && c.selection == [10], "two right tries in practice stay on the section")
         _ = await wait(60) { tries == 5 && c.phase == .result }
         check(tries == 5 && c.practicing && c.message != nil, "three silent tries keep going, with a message")
         c.stop()
         let restarted = await wait(4) { c.phase != .idle }
-        check(!restarted && c.selection == 10...10, "stopping practice ends the repeat")
+        check(!restarted && c.selection == [10], "stopping practice ends the repeat")
+    }
+
+    /// Separate sections are looped one after another; neighbours are joined.
+    private static func several(_ c: Coach) async {
+        c.loop = true; c.speed = 1.25; c.select(10); c.toggleSelected(12); c.replay()
+        var order: [Int] = [], last = 0.0
+        let watch = { if c.phase == .playing, c.riffStart != last { last = c.riffStart; order.append(c.group.lowerBound) } }
+        _ = await wait(40) { watch(); return order.count == 3 }
+        let before = last
+        c.toggleSelected(15)
+        check(c.phase == .playing && c.riffStart == before, "adding a section does not interrupt the one playing")
+        _ = await wait(40) { watch(); return order.count == 6 }
+        check(order == [10, 12, 10, 12, 15, 10], "separate sections loop in order: \(order)")
+        c.toggleSelected(11)
+        check(c.groups == [10...12, 15...15] && c.range.end == c.song.riffs[12].end, "neighbours join into one stretch")
+        _ = await wait(3) { c.phase == .playing }
+        check(c.phase == .playing && c.part == 0, "and playing carries on")
+        c.stop(); c.select(3); c.toggleSelected(3)
+        check(c.selection == [3], "the last section can't be removed")
+        c.selectThrough(6)
+        check(c.selection == IndexSet(3...6), "shift-click adds everything in between")
+
+        c.loop = false; c.stopAfterRiff = false; c.select(10); c.toggleSelected(12); c.replay()
+        order = []; last = c.riffStart
+        _ = await wait(40) { watch(); return order.count == 2 && c.phase == .idle }
+        check(order == [10, 12] && c.phase == .idle, "without repeat they play once and stop")
+    }
+
+    /// Practice stays on a section until it is right, then takes the next selected one, round and round.
+    private static func rounds(_ c: Coach) async {
+        var tries: [Int] = []
+        c.simulatedPlaying = { r, s in
+            tries.append(c.group.lowerBound)
+            return PitchDetector(sampleRate: 44_100).process(GuitarSynth.render(c.song, from: r.start, to: r.end, speed: s, transpose: tries.count == 1 ? 1 : 0), at: 0.05)
+        }
+        c.loop = true; c.speed = 1.25; c.select(10); c.toggleSelected(12); c.practice()
+        _ = await wait(80) { tries.count == 4 }
+        check(tries == [10, 10, 12, 10], "practice repeats a miss, then goes round the sections: \(tries)")
+        c.stop()
     }
 
     private static func silence(_ c: Coach) async {

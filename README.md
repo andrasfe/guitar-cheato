@@ -20,15 +20,18 @@ Needs macOS 14 or later and Xcode.
 |---|---|
 | **Space** | play or pause |
 | **R** | replay the riff |
-| **← →** | previous or next riff |
+| **← →** | previous or next riff, or part of the selection |
 | **↑ ↓** | faster or slower (20% to 125%) |
 | **P** | Practice: hear it, play it, get graded, repeat |
 
-Click a riff to select it, and shift-click a second one to join them. Play and Practice repeat the selection until
-you stop them. Untick *Repeat until I stop* to have Practice move on once you get a riff right, and Play stop after
+Click a riff to select it. To loop several, tick *Select several* and click each one (or ⌘-click; ⇧-click adds all in
+between). Neighbours are joined into one stretch; separate ones take turns, and Practice moves to the next when you get
+one right. Play and Practice repeat the selection until you stop them. Untick *Repeat until I stop* to have Practice move on once you get a riff right, and Play stop after
 each riff or run on through the solo.
 The guitar guide is synthesised from the tab, so it stays clean at slow speeds. If you imported the video
 yourself, its own audio plays alongside and slows down with it.
+
+![Looping several sections](docs/several.png)
 
 ### How it judges you
 

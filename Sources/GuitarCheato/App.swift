@@ -106,7 +106,10 @@ struct StatusLine: View {
         HStack(spacing: 14) {
             Circle().fill(color).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 17, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title).font(.system(size: 17, weight: .semibold))
+                    if coach.groups.count > 1 { Text("part \(coach.part + 1) of \(coach.groups.count)").font(.system(size: 13)).foregroundStyle(Ink.dim) }
+                }
                 Text(detail).font(.system(size: 13)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
@@ -234,12 +237,35 @@ struct SettingsPanel: View {
 struct RiffRow: View {
     @ObservedObject var coach: Coach
     var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 10) {
+                Toggle("Select several", isOn: $coach.pickSeveral).toggleStyle(.checkbox)
+                Text(hint).foregroundStyle(Ink.dim)
+            }.font(.system(size: 12))
+            chips
+        }
+    }
+
+    private var hint: String {
+        let n = coach.selection.count
+        if n > 1 { return "\(n) sections selected. " + (coach.pickSeveral ? "Click to add or remove." : "Click one to go back to just that.") }
+        return coach.pickSeveral ? "Click every section you want to practise together." : "or ⌘-click to add a section, ⇧-click to add all up to it"
+    }
+
+    private func click(_ i: Int) {
+        let keys = NSEvent.modifierFlags
+        if keys.contains(.shift) { coach.selectThrough(i) }
+        else if coach.pickSeveral || keys.contains(.command) { coach.toggleSelected(i) }
+        else { coach.select(i) }
+    }
+
+    private var chips: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(coach.song.riffs.indices, id: \.self) { i in
-                        let r = coach.song.riffs[i], on = coach.selection.contains(i), done = coach.best[r.name] != nil
-                        Button { coach.select(i, extend: NSEvent.modifierFlags.contains(.shift)) } label: {
+                        let r = coach.song.riffs[i], on = coach.group.contains(i), waiting = !on && coach.selection.contains(i), done = coach.best[r.name] != nil
+                        Button { click(i) } label: {
                             HStack(spacing: 6) {
                                 if done { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(on ? Ink.bg : Ink.good) }
                                 else { Text("\(i + 1)").font(.system(size: 11).monospacedDigit()).foregroundStyle(on ? Ink.bg.opacity(0.7) : Ink.dim) }
@@ -248,12 +274,13 @@ struct RiffRow: View {
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .foregroundStyle(on ? Ink.bg : Ink.text)
                             .background(on ? Ink.amber : Ink.panel, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay { if waiting { RoundedRectangle(cornerRadius: 8).strokeBorder(Ink.amber, lineWidth: 1.5) } }
                         }
-                        .buttonStyle(.plain).id(i).help("Bar \(Int(r.start) / coach.song.beatsPerBar + 1). Shift-click to join riffs.")
+                        .buttonStyle(.plain).id(i).help("Bar \(Int(r.start) / coach.song.beatsPerBar + 1)")
                     }
                 }
             }
-            .onChange(of: coach.selection) { _, s in withAnimation { proxy.scrollTo(s.lowerBound, anchor: .center) } }
+            .onChange(of: coach.group.lowerBound) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
         }
     }
 }
