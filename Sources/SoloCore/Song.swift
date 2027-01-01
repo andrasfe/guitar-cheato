@@ -28,6 +28,19 @@ public struct Song: Codable, Sendable {
         notes.filter { $0.beat >= start - 1e-3 && $0.beat < end - 1e-3 }
     }
 
+    /// A stretch of whole notes between two places on the tab, in either order: from the note nearest to one
+    /// through the last note begun by the other. Nil when there is nothing to play in it.
+    public func region(from a: Double, to b: Double) -> Riff? {
+        let lo = min(a, b), hi = max(a, b) + 0.07   // touching the left half of a fret number includes it
+        guard let start = notes.map(\.beat).min(by: { abs($0 - lo) < abs($1 - lo) }) else { return nil }
+        let bounds = notes.flatMap { [$0.beat, $0.end] } + riffs.flatMap { [$0.start, $0.end] }
+        guard let end = bounds.filter({ $0 > max(hi, start + 1e-3) }).min() ?? bounds.max(), end > start + 1e-3,
+              notes(from: start, to: end).contains(where: { !$0.muted }) else { return nil }
+        let bar = { (x: Double) in Int(x / Double(beatsPerBar)) + 1 }
+        let first = bar(start + 1e-3), last = bar(end - 1e-3)
+        return Riff(name: first == last ? "Custom region, bar \(first)" : "Custom region, bars \(first)–\(last)", start: start, end: end)
+    }
+
     /// Sounding pitch (MIDI, fractional) `offset` beats into a note. Vibrato is left out unless asked for.
     public func pitch(_ n: Note, at offset: Double, vibrato: Bool = false) -> Double {
         var p = Double(tuning[n.string - 1] + n.fret) + n.bend(at: offset)

@@ -103,7 +103,8 @@ public struct RiffGrader {
 
     /// The right riff, but evenly a step or two off: the guitar is tuned differently from the setting.
     public func tuningMismatch(_ frames: [PitchFrame], score: Double) -> Int? {
-        guard score < 0.6 else { return nil }
+        // A couple of notes a step off are just wrong notes.
+        guard score < 0.6, song.notes(from: riff.start, to: riff.end).filter({ !$0.muted }).count >= 3 else { return nil }
         let tries = [-1, 1, -2, 2].map { step -> (Int, Double) in
             var other = self; other.transpose += step
             return (step, other.grade(frames).score)

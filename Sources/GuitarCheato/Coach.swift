@@ -43,6 +43,8 @@ final class Coach: ObservableObject {
     /// Plain clicks add and remove riffs instead of replacing the selection.
     @Published var pickSeveral = false
     private var anchor = 0
+    /// A stretch marked on the tab. While set it is what gets played, and `selection` holds the riffs it touches.
+    @Published private(set) var region: Riff?
     @Published private(set) var result: RiffResult?
     @Published private(set) var attempts = 0
     @Published private(set) var streak = 0
@@ -71,6 +73,7 @@ final class Coach: ObservableObject {
     var groups: [ClosedRange<Int>] { selection.rangeView.map { $0.lowerBound...($0.upperBound - 1) } }
     var group: ClosedRange<Int> { let g = groups; return g[min(part, g.count - 1)] }
     var range: Riff {
+        if let region { return region }
         let a = song.riffs[group.lowerBound], b = song.riffs[group.upperBound]
         return Riff(name: group.count == 1 ? a.name : "\(a.name) → \(b.name)", start: a.start, end: b.end)
     }
@@ -110,17 +113,34 @@ final class Coach: ObservableObject {
 
     func open(_ s: LibrarySong) {
         stop(); current = s; save(s.slug, "song"); player.setLesson(s.audio)
-        selection = [0]; part = 0; anchor = 0; clock.beat = 0; result = nil; loadProgress()
+        region = nil; selection = [0]; part = 0; anchor = 0; clock.beat = 0; result = nil; loadProgress()
     }
 
     func select(_ i: Int) {
         let i = min(max(0, i), song.riffs.count - 1)
         anchor = i
-        resuming { selection = [i]; part = 0 }
+        resuming { region = nil; selection = [i]; part = 0 }
     }
+
+    /// Practises any stretch of the tab. The ends snap to whole notes.
+    func setRegion(from a: Double, to b: Double) {
+        guard let r = song.region(from: a, to: b) else { message = "There are no notes to play there."; return }
+        if r == region { return }
+        resuming {
+            region = r; part = 0
+            selection = IndexSet(song.riffs.indices.filter { song.riffs[$0].end > r.start + 1e-3 && song.riffs[$0].start < r.end - 1e-3 })
+            anchor = selection.first!
+        }
+    }
+    func startRegionHere() {
+        let here = clock.beat
+        setRegion(from: here, to: here < range.end - 0.1 ? range.end - 0.1 : here)
+    }
+    func endRegionHere() { setRegion(from: range.start, to: max(range.start, clock.beat)) }
 
     /// Adds riff `i`, or takes it out again. The last one stays.
     func toggleSelected(_ i: Int) {
+        if region != nil { select(i); return }
         var s = selection
         if s.contains(i) { s.remove(i) } else { s.insert(i) }
         anchor = i
@@ -128,7 +148,10 @@ final class Coach: ObservableObject {
     }
 
     /// Adds everything from the last clicked riff through `i`.
-    func selectThrough(_ i: Int) { change(to: selection.union(IndexSet(integersIn: min(anchor, i)...max(anchor, i)))) }
+    func selectThrough(_ i: Int) {
+        if region != nil { select(i); return }
+        change(to: selection.union(IndexSet(integersIn: min(anchor, i)...max(anchor, i))))
+    }
 
     /// Changes the selection without interrupting the group that is being played, if that one stays as it is.
     private func change(to s: IndexSet) {
@@ -161,7 +184,7 @@ final class Coach: ObservableObject {
 
     func toggle() {
         if practicing || phase != .idle { let b = clock.beat; stop(); clock.beat = b; return }
-        if atEnd, !loop, groups.count > 1 || group.upperBound + 1 < song.riffs.count { next() }
+        if atEnd, !loop, region == nil, groups.count > 1 || group.upperBound + 1 < song.riffs.count { next() }
         play(from: atEnd ? range.start : max(clock.beat, range.start))
     }
     func replay() { if practicing { stop(); practice() } else { play(from: range.start) } }
@@ -172,7 +195,7 @@ final class Coach: ObservableObject {
 
     private func play(from beat: Double) {
         message = nil; result = nil; practicing = false
-        begin(from: beat, to: stopAfterRiff || loop || groups.count > 1 ? range.end : song.totalBeats, countIn: 0, guitar: true, click: false, then: .playing)
+        begin(from: beat, to: stopAfterRiff || loop || region != nil || groups.count > 1 ? range.end : song.totalBeats, countIn: 0, guitar: true, click: false, then: .playing)
     }
 
     private func begin(from a: Double, to b: Double, countIn: Int, guitar: Bool, click: Bool, then p: Phase) {
@@ -233,7 +256,8 @@ final class Coach: ObservableObject {
 
         let ok = g.passed(threshold: passMark)
         streak = ok ? streak + 1 : 0
-        for i in group {   // joined riffs are each credited with their own part
+        // Joined riffs are each credited with their own part; a custom region only with riffs it covers.
+        for i in group where song.riffs[i].start >= range.start - 1e-3 && song.riffs[i].end <= range.end + 1e-3 {
             let r = song.riffs[i]
             let part = zip(g.notes, g.verdicts).filter { $0.0.beat >= r.start - 1e-3 && $0.0.beat < r.end - 1e-3 && $0.1 != .skipped }
             let s = part.reduce(0.0) { a, x in if case .hit = x.1 { a + 1 } else if case .bendOff = x.1 { a + 0.5 } else { a } } / Double(max(1, part.count))
@@ -244,6 +268,7 @@ final class Coach: ObservableObject {
             if ok, groups.count > 1, loop || (streak >= passesNeeded && part + 1 < groups.count) {
                 go(toPart: part + 1)
             } else if ok, !loop, streak >= passesNeeded {
+                if region != nil { stop(); message = "You've got this region. Practice goes again."; return }
                 guard group.upperBound + 1 < song.riffs.count else { stop(); message = "That was the last riff. You've played the whole solo!"; return }
                 select(group.upperBound + 1)
             } else if demoEveryTime && !ok { demo() } else { yourTurn() }
@@ -281,8 +306,8 @@ final class Coach: ObservableObject {
     }
 
     /// Fills in a graded attempt for documentation screenshots.
-    func stage(beat: Double, riff: Int, also: [Int] = [], result r: RiffResult?, phase p: Phase) {
+    func stage(beat: Double, riff: Int, also: [Int] = [], region q: Riff? = nil, result r: RiffResult?, phase p: Phase) {
         timer?.invalidate()
-        selection = IndexSet([riff] + also); part = 0; pickSeveral = !also.isEmpty; clock.beat = beat; streak = passesNeeded; result = r; phase = p; practicing = r != nil; attempts = r == nil ? 0 : 3
+        region = q; selection = IndexSet([riff] + also); part = 0; pickSeveral = !also.isEmpty; clock.beat = beat; streak = passesNeeded; result = r; phase = p; practicing = r != nil; attempts = r == nil ? 0 : 3
     }
 }

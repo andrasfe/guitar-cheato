@@ -2,7 +2,7 @@ import AVFoundation
 import SoloCore
 import SwiftUI
 
-/// `GuitarCheato --selftest sync1|sync2|sync3|practice|silence|repeat|several|rounds`: silently exercises the real audio engine and practice loop.
+/// `GuitarCheato --selftest sync1|sync2|sync3|practice|silence|repeat|several|rounds|region|drag`: silently exercises the real audio engine and practice loop.
 @MainActor
 enum SelfTest {
     private static var running = false
@@ -20,6 +20,8 @@ enum SelfTest {
             case "repeat": await repeats(coach)
             case "several": await several(coach)
             case "rounds": await rounds(coach)
+            case "region": await region(coach)
+            case "drag": await drag(coach)
             case "sync1": await sync(coach, riff: 9, speed: 1)
             case "sync2": await sync(coach, riff: 10, speed: 0.5)
             case "sync3": await sync(coach, riff: 2, speed: 0.8)
@@ -183,6 +185,76 @@ enum SelfTest {
         _ = await wait(80) { tries.count == 4 }
         check(tries == [10, 10, 12, 10], "practice repeats a miss, then goes round the sections: \(tries)")
         c.stop()
+    }
+
+    /// A custom region repeats in play and practice, and is not mistaken for having learned the riff.
+    private static func region(_ c: Coach) async {
+        c.loop = true; c.speed = 1.25; c.select(2); c.setRegion(from: 20, to: 18.5)
+        let r = c.range
+        check(r.start == 18.5 && r.end > 20 && r.end < c.song.riffs[2].end, "a region can lie inside a section: \(r.name), \(r.start) to \(r.end)")
+        c.replay()
+        var starts = Set<Double>()
+        _ = await wait(20) { if c.phase == .playing { starts.insert(c.riffStart) }; return starts.count == 3 }
+        check(starts.count == 3 && c.range == r, "playing repeats it")
+        var tries = 0
+        c.simulatedPlaying = { q, s in
+            tries += 1
+            return PitchDetector(sampleRate: 44_100).process(GuitarSynth.render(c.song, from: q.start, to: q.end, speed: s), at: 0.05)
+        }
+        c.practice()
+        _ = await wait(30) { tries == 2 && c.phase == .result }
+        check(c.streak == 2 && c.range == r && c.best.isEmpty, "practice repeats it, and part of a section doesn't count as learned")
+        c.stop(); c.setRegion(from: 7.5, to: 22.3)
+        check(c.groups == [1...2] && c.range.start == 7.5 && c.range.end == 22.5, "a region can span sections")
+        c.select(4)
+        check(c.region == nil && c.range == c.song.riffs[4], "clicking a section leaves the region")
+    }
+
+    /// A window that takes clicks while the app is in the background, so testing does not steal the focus.
+    private final class TestWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+        override var canBecomeKey: Bool { true }
+    }
+    private final class TestView: NSHostingView<MainView> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    /// Marks and adjusts a region with mouse events on the tab.
+    private static func drag(_ c: Coach) async {
+        let size = CGSize(width: 1320, height: 860)
+        let w = TestWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = TestView(rootView: MainView(coach: c, camera: c.camera)); w.setContentSize(size); w.orderBack(nil)
+        c.select(2)
+        try? await Task.sleep(for: .seconds(1))
+        let y = size.height - 180
+        let head = 18 + (Double(size.width) - 350) * 0.28, px = { (b: Double) -> Double in head + (b - c.clock.beat) * 152 }
+        let mouse = { (from: Double, to: Double, hold: Double) async in
+            let steps = from == to ? 1 : 12
+            for i in 0...steps {
+                let type: NSEvent.EventType = i == 0 ? .leftMouseDown : i == steps ? .leftMouseUp : .leftMouseDragged
+                if i == steps { try? await Task.sleep(for: .seconds(hold)) }
+                let p = CGPoint(x: from + (to - from) * min(1, Double(i) / 10), y: y)
+                w.sendEvent(NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                               context: nil, eventNumber: i, clickCount: 1, pressure: 1)!)
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        await mouse(px(14), px(14), 0)
+        check(c.selection == [1] && c.region == nil, "a click on the tab still selects that section")
+        c.select(2); try? await Task.sleep(for: .milliseconds(200))
+        await mouse(px(16), px(17.55), 0)
+        let first = c.range
+        check(c.region != nil && first.start == 16 && first.end > 17.5, "dragging across the tab marks a region: \(first.start) to \(first.end)")
+        await mouse(px(first.end) - 16, px(first.end) - 16 + 152, 0)
+        check(c.range.start == 16 && c.range.end > first.end, "pulling its end makes it longer: \(c.range.start) to \(c.range.end)")
+        let end = c.range.end
+        await mouse(px(16) - 16, px(16) - 16 + 260, 0)
+        check(c.range.start > 16 && c.range.end == end, "pulling its start makes it shorter: \(c.range.start) to \(c.range.end)")
+        c.select(2); try? await Task.sleep(for: .milliseconds(200))
+        let edge = 18 + Double(size.width) - 350 - 5, visible = 15 + (edge - head) / 152
+        await mouse(px(16), edge, 1)
+        check(c.range.start == 16 && c.range.end > visible + 1, "holding at the edge scrolls on: \(c.range.start) to \(c.range.end), \(String(format: "%.1f", visible)) was in view")
     }
 
     private static func silence(_ c: Coach) async {

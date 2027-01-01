@@ -31,6 +31,36 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    /// Custom regions take in both notes they were drawn between and never cut one short.
+    func testRegionsSnapToWholeNotes() {
+        for (i, a) in song.notes.enumerated() where !a.muted {
+            for b in song.notes[i...].prefix(8) {
+                guard let r = song.region(from: b.beat, to: a.beat) else { XCTFail("\(a.beat)-\(b.beat)"); continue }
+                XCTAssertEqual(r.start, a.beat)
+                let inside = song.notes(from: r.start, to: r.end)
+                XCTAssertTrue(inside.contains(a) && inside.contains(b), "\(r)")
+                XCTAssertFalse(song.notes.contains { $0.beat > b.beat + 0.08 && $0.beat < r.end - 1e-3 }, "\(r) takes in a later note")
+                let extra = inside.filter { $0.end > r.end + 1e-3 }
+                XCTAssertTrue(extra.isEmpty, "\(r) cuts \(extra.map(\.beat))")
+            }
+        }
+    }
+
+    /// Short regions, a few notes from anywhere in the solo, pass when played right and not when played wrong.
+    func testShortRegionsAreGraded() {
+        let picked = song.notes.filter { !$0.muted }
+        for i in stride(from: 0, to: picked.count - 3, by: 6) {
+            let r = song.region(from: picked[i].beat, to: picked[i + 2].beat)!
+            XCTAssertGreaterThanOrEqual(attempt(r, played: song, speed: 0.5).score, 0.65, "\(r)")
+            XCTAssertLessThan(attempt(r, played: song, speed: 0.5, transpose: 1).score, 0.65, "\(r)")
+        }
+    }
+    func testWrongNotesInAShortRegionAreNotBlamedOnTuning() {
+        let r = song.region(from: 18.5, to: 18.75)!
+        let frames = PitchDetector(sampleRate: 44_100).process(GuitarSynth.render(song, from: r.start, to: r.end, speed: 0.5, transpose: 1), at: 0)
+        XCTAssertNil(RiffGrader(song: song, riff: r, speed: 0.5).tuningMismatch(frames, score: 0))
+    }
+
     /// A standard-E guitar on this E flat song: every riff passes once shifted, and is recognised when it is not.
     func testStandardTunedGuitar() {
         XCTAssertEqual(song.standardOffset, -1)

@@ -46,9 +46,9 @@ struct MainView: View {
             header
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 14) {
-                    TabStrip(song: coach.song, range: coach.range, verdicts: verdicts, clock: coach.clock) { b in
+                    TabStrip(song: coach.song, range: coach.range, verdicts: verdicts, clock: coach.clock, onSeek: { b in
                         if let i = coach.song.riffs.lastIndex(where: { $0.start <= max(0, b) }) { coach.select(i) }
-                    }
+                    }, onRegion: { coach.setRegion(from: $0, to: $1) })
                     .frame(height: 250).background(Ink.panel).clipShape(RoundedRectangle(cornerRadius: 12))
                     Fretboard(song: coach.song, range: coach.range, verdicts: verdicts, playerView: playerView,
                               fingers: camera.reading?.frets ?? [], clock: coach.clock)
@@ -247,9 +247,10 @@ struct RiffRow: View {
     }
 
     private var hint: String {
+        if coach.region != nil { return "Practising a custom region. Pull its ends on the tab to adjust it, or click a section to leave it." }
         let n = coach.selection.count
         if n > 1 { return "\(n) sections selected. " + (coach.pickSeveral ? "Click to add or remove." : "Click one to go back to just that.") }
-        return coach.pickSeveral ? "Click every section you want to practise together." : "or ⌘-click to add a section, ⇧-click to add all up to it"
+        return coach.pickSeveral ? "Click every section you want to practise together." : "or ⌘-click to add a section, ⇧-click to add all up to it. For a custom region, drag across the tab."
     }
 
     private func click(_ i: Int) {
@@ -264,7 +265,7 @@ struct RiffRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(coach.song.riffs.indices, id: \.self) { i in
-                        let r = coach.song.riffs[i], on = coach.group.contains(i), waiting = !on && coach.selection.contains(i), done = coach.best[r.name] != nil
+                        let r = coach.song.riffs[i], on = coach.region == nil && coach.group.contains(i), waiting = coach.region == nil && !on && coach.selection.contains(i), done = coach.best[r.name] != nil
                         Button { click(i) } label: {
                             HStack(spacing: 6) {
                                 if done { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(on ? Ink.bg : Ink.good) }
@@ -314,10 +315,12 @@ struct Transport: View {
             SpeedSlider(coach: coach)
         }
         .font(.system(size: 13)).toggleStyle(.checkbox)
-        .background {   // ↑ ↓ change speed
+        .background {   // ↑ ↓ change speed, [ ] set the ends of a region
             Group {
                 Button("") { coach.speed = min(1.25, coach.speed + 0.05) }.keyboardShortcut(.upArrow, modifiers: [])
                 Button("") { coach.speed = max(0.2, coach.speed - 0.05) }.keyboardShortcut(.downArrow, modifiers: [])
+                Button("") { coach.startRegionHere() }.keyboardShortcut("[", modifiers: [])
+                Button("") { coach.endRegionHere() }.keyboardShortcut("]", modifiers: [])
             }.opacity(0).accessibilityHidden(true)
         }
     }

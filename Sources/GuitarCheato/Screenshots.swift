@@ -20,10 +20,11 @@ enum Screenshots {
         shot(coach, 19.1, 2, nil, .playing, "\(dir)/play.png")
         shot(coach, 72.6, 12, result, .result, "\(dir)/graded.png")
         shot(coach, 19.1, 2, also: [3, 5, 6], nil, .playing, "\(dir)/several.png")
+        shot(coach, 19.1, 2, region: coach.song.region(from: 18.5, to: 20), nil, .playing, "\(dir)/region.png")
         exit(0)
     }
-    private static func shot(_ c: Coach, _ beat: Double, _ riff: Int, also: [Int] = [], _ r: RiffResult?, _ p: Coach.Phase, _ path: String) {
-        c.stage(beat: beat, riff: riff, also: also, result: r, phase: p)
+    private static func shot(_ c: Coach, _ beat: Double, _ riff: Int, also: [Int] = [], region: Riff? = nil, _ r: RiffResult?, _ p: Coach.Phase, _ path: String) {
+        c.stage(beat: beat, riff: riff, also: also, region: region, result: r, phase: p)
         let v = NSHostingView(rootView: MainView(coach: c, camera: c.camera).frame(width: 1320, height: 880))
         v.frame = NSRect(x: 0, y: 0, width: 1320, height: 880)
         let w = NSWindow(contentRect: v.frame, styleMask: [.borderless], backing: .buffered, defer: false)

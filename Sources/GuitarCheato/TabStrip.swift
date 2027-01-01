@@ -8,26 +8,76 @@ struct TabStrip: View {
     let verdicts: [Note: NoteVerdict]
     @ObservedObject var clock: Clock
     var onSeek: (Double) -> Void = { _ in }
+    /// Two places on the tab, in either order, between which the player wants to practise.
+    var onRegion: (Double, Double) -> Void = { _, _ in }
+    @State private var drag: Drag?
+    /// The tab stands still while a region is being marked, and scrolls when the pointer nears an edge.
+    private struct Drag { var fixed: Double, offset: Double, view: Double, pointer: CGFloat }
+    private var view: Double { drag?.view ?? clock.beat }
     private let perBeat: CGFloat = 152, head: CGFloat = 0.28
 
     var body: some View {
         GeometryReader { geo in
             Canvas { g, size in draw(&g, size) }
                 .contentShape(Rectangle())
-                .onTapGesture { p in onSeek(clock.beat + (p.x - geo.size.width * head) / perBeat) }
+                .onTapGesture { p in onSeek(beat(p.x, geo.size.width)) }
+                .gesture(DragGesture(minimumDistance: 6)
+                    .onChanged { v in
+                        if drag == nil { drag = begin(v.startLocation.x, geo.size.width) }
+                        drag?.pointer = v.location.x
+                    }
+                    .onEnded { v in
+                        drag?.pointer = v.location.x
+                        if let d = drag { onRegion(d.fixed, moving(d, geo.size.width)) }
+                        drag = nil
+                    })
+                .onContinuousHover { h in
+                    if case .active(let p) = h, grabbed(p.x, geo.size.width) != nil { NSCursor.resizeLeftRight.set() } else if drag == nil { NSCursor.arrow.set() }
+                }
+                .task(id: drag != nil) {
+                    while let d = drag, !Task.isCancelled {
+                        let w = geo.size.width, over = d.pointer < 50 ? d.pointer - 50 : max(0, d.pointer - (w - 50))
+                        if over != 0 { drag?.view = min(song.totalBeats, max(0, d.view + Double(max(-90, min(90, over))) * 0.0016)) }
+                        try? await Task.sleep(for: .milliseconds(16))
+                    }
+                }
         }
     }
 
+    private enum Edge { case start, end }
+    private func beat(_ px: CGFloat, _ width: CGFloat) -> Double { view + (px - width * head) / perBeat }
+
+    /// Which end of the selection is under the pointer, if any.
+    private func grabbed(_ px: CGFloat, _ width: CGFloat) -> Edge? {
+        let at = { (b: Double) in width * head + (b - view) * perBeat - 16 }
+        if abs(px - at(range.end)) < 9 { return .end }
+        return abs(px - at(range.start)) < 9 ? .start : nil
+    }
+
+    private func begin(_ px: CGFloat, _ width: CGFloat) -> Drag {
+        let b = beat(px, width), inEnd = range.end - 0.1   // just inside the last note, so it stays the last
+        switch grabbed(px, width) {
+        case .end: return Drag(fixed: range.start, offset: inEnd - b, view: view, pointer: px)
+        case .start: return Drag(fixed: inEnd, offset: range.start - b, view: view, pointer: px)
+        case nil: return Drag(fixed: b, offset: 0, view: view, pointer: px)
+        }
+    }
+    private func moving(_ d: Drag, _ width: CGFloat) -> Double { beat(d.pointer, width) + d.offset }
+
     private func draw(_ g: inout GraphicsContext, _ size: CGSize) {
         let gap: CGFloat = 23, top: CGFloat = 62
-        let x = { (b: Double) in size.width * head + (b - clock.beat) * perBeat }
+        let range = drag.map { song.region(from: $0.fixed, to: moving($0, size.width)) ?? self.range } ?? self.range
+        let x = { (b: Double) in size.width * head + (b - view) * perBeat }
         let y = { (s: Int) in top + CGFloat(s - 1) * gap }
-        let left = clock.beat - size.width * head / perBeat - 1, right = clock.beat + size.width * (1 - head) / perBeat + 1
+        let left = view - size.width * head / perBeat - 1, right = view + size.width * (1 - head) / perBeat + 1
         let bottom = y(6)
 
         // Selected riff
         let sel = CGRect(x: x(range.start) - 16, y: 24, width: (range.end - range.start) * perBeat, height: size.height - 34)
-        g.fill(Path(roundedRect: sel, cornerRadius: 10), with: .color(Ink.amber.opacity(0.07)))
+        g.fill(Path(roundedRect: sel, cornerRadius: 10), with: .color(Ink.amber.opacity(drag == nil ? 0.07 : 0.14)))
+        for ex in [sel.minX, sel.maxX] {   // ends to pull
+            g.fill(Path(roundedRect: CGRect(x: ex - 2, y: sel.midY - 17, width: 4, height: 34), cornerRadius: 2), with: .color(Ink.amber.opacity(0.65)))
+        }
 
         for s in 1...6 {
             g.stroke(Path { $0.move(to: CGPoint(x: max(0, x(-0.3)), y: y(s))); $0.addLine(to: CGPoint(x: min(size.width, x(song.totalBeats)), y: y(s))) },
@@ -43,7 +93,7 @@ struct TabStrip: View {
             }
         }
         for r in song.riffs where r.start > left - 20 && r.start < right {
-            let at = max(x(r.start) - 10, r == song.riffs.last { $0.start <= clock.beat } ? 10 : -999)
+            let at = max(x(r.start) - 10, r == song.riffs.last { $0.start <= view } ? 10 : -999)
             g.draw(Text(r.name).font(.system(size: 12, weight: .medium)).foregroundStyle(r.start >= range.start && r.start < range.end ? Ink.amber : Ink.dim),
                    at: CGPoint(x: at, y: 11), anchor: .leading)
         }
@@ -98,7 +148,7 @@ struct TabStrip: View {
             g.opacity = 1
         }
 
-        let hx = size.width * head
+        let hx = x(clock.beat)
         g.stroke(Path { $0.move(to: CGPoint(x: hx, y: 26)); $0.addLine(to: CGPoint(x: hx, y: size.height - 8)) }, with: .color(Ink.amber.opacity(0.75)), lineWidth: 2)
     }
 

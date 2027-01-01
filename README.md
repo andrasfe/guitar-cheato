@@ -22,12 +22,19 @@ Needs macOS 14 or later and Xcode.
 | **R** | replay the riff |
 | **← →** | previous or next riff, or part of the selection |
 | **↑ ↓** | faster or slower (20% to 125%) |
+| **[ ]** | start or end a custom region at the playhead |
 | **P** | Practice: hear it, play it, get graded, repeat |
 
 Click a riff to select it. To loop several, tick *Select several* and click each one (or ⌘-click; ⇧-click adds all in
 between). Neighbours are joined into one stretch; separate ones take turns, and Practice moves to the next when you get
 one right. Play and Practice repeat the selection until you stop them. Untick *Repeat until I stop* to have Practice move on once you get a riff right, and Play stop after
 each riff or run on through the solo.
+
+For a custom region, drag across the tab from the first note to the last; drag past the edge to scroll. Pull the
+orange ends to adjust it, also on a section you selected. Click a section to leave it.
+
+![A custom region](docs/region.png)
+
 The guitar guide is synthesised from the tab, so it stays clean at slow speeds. If you imported the video
 yourself, its own audio plays alongside and slows down with it.
 
